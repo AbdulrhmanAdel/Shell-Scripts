@@ -111,6 +111,10 @@ foreach ($file in $videos) {
     }
 
     $selectedGenres = @(Multi-Options-Selector.ps1 -Options $genres -Multi -Title "Genres for $($show.Title) ($($show.Year))");
+    $newGenres = Input.ps1 -Title "New Genres" -Message "New genres for $($show.Title) (comma separated, leave empty for none)";
+    if ($newGenres) {
+        $selectedGenres += @($newGenres -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notin $selectedGenres });
+    }
     $comment = Input.ps1 -Title "Comment" -Message "Comment for $($show.Title) (leave empty for none)";
 
     Write-Host "Getting the IMDb rate...";
@@ -138,6 +142,7 @@ foreach ($file in $videos) {
         parent     = @{ type = "data_source_id"; data_source_id = $dataSourceId }
         properties = $properties
     };
+    $genres = @($genres + $selectedGenres | Where-Object { $_ } | Select-Object -Unique);
     $movies += @{ Title = $show.Title; Normalized = $normalized; Year = "$($show.Year)"; Url = $page.url };
     Write-Host "Added '$($show.Title)' ($($show.Year)) with rate $rate to Notion." -ForegroundColor Green;
 }

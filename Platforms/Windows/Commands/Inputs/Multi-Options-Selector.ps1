@@ -127,7 +127,7 @@ if ($checkboxes.Count -gt 1) {
                 ? $checkboxes `
                 : @($checkboxes | Where-Object { $_.Text.IndexOf($term, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 });
             Set-OptionsGridItems -Items $filtered;
-        }.GetNewClosure());
+        });
     $layout.Header.Controls.Add($searchBox, 0, 1);
     $layout.Header.SetColumnSpan($searchBox, 2);
 }
