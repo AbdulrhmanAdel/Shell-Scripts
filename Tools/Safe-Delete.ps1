@@ -60,10 +60,14 @@ if ($RunAsAdmin) {
 Write-Host $Files
 Write-Host "These Files Are going to be deleted:" -ForegroundColor Green;
 $Files | ForEach-Object { Write-Host $_  -ForegroundColor Red; }
-$passes = @();
-if ($PromptPasses) { 
+# NOTE: must not be named $passes, it collides (case-insensitive) with the [int]$Passes parameter.
+$passArguments = @();
+if ($PromptPasses) {
     $noOfPasses = & Range-Selector.ps1 -title "Passes" -message "Select Number of passes" -minimum 1 -maximum 5  -defaultValue 1  -tickFrequency 1;
-    $passes += @("-p", $noOfPasses);
+    $passArguments += @("-p", $noOfPasses);
+}
+elseif ($Passes -gt 1) {
+    $passArguments += @("-p", $Passes);
 }
 
 if ($Prompt) {
@@ -80,13 +84,11 @@ function Delete {
         $procesArgs
     )
     
-    $procesArgs = @("-nobanner") + $passes + $procesArgs;
+    $procesArgs = @("-nobanner") + $passArguments + $procesArgs;
     Start-Process sdelete -ArgumentList $procesArgs -Wait -NoNewWindow;
 }
 
 $Files | ForEach-Object {
-    Write-Host $isDrive $_;
-
     $isDrive = $_ -match '^(?<Drive>[a-z]:)"$';
     if ($isDrive) {
         $drive = $Matches.Drive;
