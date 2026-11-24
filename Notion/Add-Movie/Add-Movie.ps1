@@ -56,13 +56,18 @@ function Get-NotionMovies {
     return $movies;
 }
 
-function Get-ImdbRate {
+function Get-ImdbInfo {
     param ($Id)
 
     $res = Invoke-WebRequest "https://www.imdb.com/title/$Id";
+    $info = @{ Rate = $null; Genres = @() };
     if ($res.Content -match '"ratingValue": ?(?<Rate>\d+\.\d+)') {
-        return [double]$Matches["Rate"];
+        $info.Rate = [double]$Matches["Rate"];
     }
+    if ($res.Content -match '"genre": ?(?<Genres>\[[^\]]*\])') {
+        $info.Genres = @($Matches["Genres"] | ConvertFrom-Json);
+    }
+    return $info;
 }
 
 $videos = @($Files | Where-Object { Is-Video.ps1 $_ });
@@ -71,9 +76,7 @@ if ($videos.Count -eq 0) {
     return;
 }
 
-Write-Host "Loading genres and movies from Notion..." -ForegroundColor Cyan;
-$schema = Invoke-Notion -Uri "data_sources/$dataSourceId" -Method Get;
-$genres = @($schema.properties.Genre.multi_select.options.name);
+Write-Host "Loading movies from Notion..." -ForegroundColor Cyan;
 $movies = Get-NotionMovies;
 Write-Host "Found $($movies.Count) movies in Notion." -ForegroundColor Cyan;
 $handled = @{};
@@ -102,24 +105,15 @@ foreach ($file in $videos) {
             $_.Normalized -eq $normalized -and (!$_.Year -or !$show.Year -or $_.Year -eq "$($show.Year)")
         });
     if ($existing.Count -gt 0) {
-        $list = ($existing | ForEach-Object { "$($_.Title) ($($_.Year)) - $($_.Url)" }) -join "`n";
-        $continue = Prompt.ps1 -Title "Already in Notion" -Message "'$($show.Title)' ($($show.Year)) is already in Notion:`n$list`n`nAdd it anyway?" -DefaultValue $false;
-        if (!$continue) {
-            Write-Host "'$($show.Title)' is already added." -ForegroundColor Yellow;
-            continue;
-        }
+        Write-Host "'$($show.Title)' ($($show.Year)) is already in Notion: $($existing[0].Url)" -ForegroundColor Yellow;
+        continue;
     }
 
-    $selectedGenres = @(Multi-Options-Selector.ps1 -Options $genres -Multi -Title "Genres for $($show.Title) ($($show.Year))");
-    $newGenres = Input.ps1 -Title "New Genres" -Message "New genres for $($show.Title) (comma separated, leave empty for none)";
-    if ($newGenres) {
-        $selectedGenres += @($newGenres -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notin $selectedGenres });
-    }
-    $comment = Input.ps1 -Title "Comment" -Message "Comment for $($show.Title) (leave empty for none)";
-
-    Write-Host "Getting the IMDb rate...";
-    $rate = Get-ImdbRate -Id $show.Id;
-    $summary = "Name: $($show.Title)`nYear: $($show.Year)`nRate: $rate`nGenre: $($selectedGenres -join ', ')`nComment: $comment";
+    Write-Host "Getting the IMDb rate and genres...";
+    $info = Get-ImdbInfo -Id $show.Id;
+    $rate = $info.Rate;
+    $selectedGenres = $info.Genres;
+    $summary = "Name: $($show.Title)`nYear: $($show.Year)`nRate: $rate`nGenre: $($selectedGenres -join ', ')";
     if (!(Prompt.ps1 -Title "Add to Notion" -Message "$summary`n`nAdd this movie to Notion?" -DefaultValue $false)) {
         Write-Host "'$($show.Title)' was not added." -ForegroundColor Yellow;
         continue;
@@ -130,9 +124,6 @@ foreach ($file in $videos) {
         Year  = @{ rich_text = @(@{ text = @{ content = "$($show.Year)" } }) }
         Genre = @{ multi_select = @($selectedGenres | Where-Object { $_ } | ForEach-Object { @{ name = $_ } }) }
     };
-    if ($comment) {
-        $properties.Comment = @{ rich_text = @(@{ text = @{ content = $comment } }) };
-    }
     if ($rate) {
         $properties.Rate = @{ number = $rate };
     }
@@ -142,7 +133,6 @@ foreach ($file in $videos) {
         parent     = @{ type = "data_source_id"; data_source_id = $dataSourceId }
         properties = $properties
     };
-    $genres = @($genres + $selectedGenres | Where-Object { $_ } | Select-Object -Unique);
     $movies += @{ Title = $show.Title; Normalized = $normalized; Year = "$($show.Year)"; Url = $page.url };
     Write-Host "Added '$($show.Title)' ($($show.Year)) with rate $rate to Notion." -ForegroundColor Green;
 }
