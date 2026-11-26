@@ -65,6 +65,30 @@ function Get-StorageKB([string]$Serial) {
     return @{ Used = [int64]$f[2]; Free = [int64]$f[3] }
 }
 
+function Get-LocalKB([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return [int64]0 }
+    $sum = (Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+    return [int64]($sum / 1KB)
+}
+
+function Get-DestUsedKB([string]$Name) {
+    if ($script:toPC) { return Get-LocalKB (Join-Path $script:destDir $Name) }
+    return (Get-StorageKB $script:dst.Serial).Used
+}
+
+function Select-Folder {
+    if ($IsWindows) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $d = [System.Windows.Forms.FolderBrowserDialog]::new()
+        $d.Description = 'Folder to copy into'
+        if ($d.ShowDialog() -eq 'OK') { return $d.SelectedPath }
+        return $null
+    }
+    if (Get-Command kdialog -ErrorAction SilentlyContinue) { $p = & kdialog --getexistingdirectory $HOME }
+    else { $p = & zenity --file-selection --directory --title 'Folder to copy into' }
+    if ($p) { return "$p".Trim() }
+}
+
 function Show-Menu {
 
     param(
@@ -156,7 +180,7 @@ $lines | Where-Object { $_ -match '\s(unauthorized|offline)$' } | ForEach-Object
     Write-Host "Device not ready: $_  -> unlock it and accept 'Allow USB debugging'." -ForegroundColor Yellow
 }
 $serials = @($lines | Where-Object { $_ -match '\sdevice$' } | ForEach-Object { ($_ -split '\s+')[0] })
-if ($serials.Count -lt 2) { throw "Need 2 authorized phones connected, found $($serials.Count)." }
+if ($serials.Count -lt 1) { throw 'Need at least 1 authorized phone connected.' }
 
 $devices = @()
 for ($i = 0; $i -lt $serials.Count; $i++) {
@@ -171,18 +195,37 @@ function Resolve-Device([string]$v) {
     return $d.N
 }
 $labels = @($devices | ForEach-Object { "$($_.Label)  ($($_.Serial))" })
-if ($Source) { $srcN = Resolve-Device $Source } else {
+$toPC = $false
+if ($Source) { $srcN = Resolve-Device $Source }
+elseif ($devices.Count -eq 1) { $srcN = 1 }
+else {
     $m = Show-Menu -Title 'Pick SOURCE phone (copy FROM):' -Items $labels
     if ($null -eq $m) { $srcN = Read-Choice "`nPick SOURCE phone (copy FROM)" $devices.Count }
     elseif ($m.Quit) { return } else { $srcN = $m.Index + 1 }
 }
-if ($Target) { $dstN = Resolve-Device $Target } else {
-    $m = Show-Menu -Title 'Pick TARGET phone (copy TO):' -Items $labels -Disabled ($srcN - 1)
-    if ($null -eq $m) { $dstN = Read-Choice 'Pick TARGET phone (copy TO)' $devices.Count $srcN }
-    elseif ($m.Quit) { return } else { $dstN = $m.Index + 1 }
+if ($Target) { $dstN = Resolve-Device $Target }
+elseif ($devices.Count -lt 2) { $toPC = $true }
+else {
+    $m = Show-Menu -Title 'Pick TARGET (copy TO):' -Items ($labels + 'This computer (pick a folder)') -Disabled ($srcN - 1)
+    if ($null -eq $m) {
+        Write-Host "  [$($devices.Count + 1)] This computer (pick a folder)"
+        $n = Read-Choice 'Pick TARGET (copy TO)' ($devices.Count + 1) $srcN
+        if ($n -gt $devices.Count) { $toPC = $true } else { $dstN = $n }
+    }
+    elseif ($m.Quit) { return }
+    elseif ($m.Index -ge $devices.Count) { $toPC = $true }
+    else { $dstN = $m.Index + 1 }
 }
-if ($srcN -eq $dstN) { throw 'Source and target must be different phones.' }
-$src = $devices[$srcN - 1]; $dst = $devices[$dstN - 1]
+$src = $devices[$srcN - 1]
+if ($toPC) {
+    $destDir = Select-Folder
+    if (-not $destDir) { return }
+    $localTar = (Get-Command tar -ErrorAction Stop).Source
+    $dst = [pscustomobject]@{ Label = "This computer ($destDir)"; Serial = $null }
+} else {
+    if ($srcN -eq $dstN) { throw 'Source and target must be different phones.' }
+    $dst = $devices[$dstN - 1]
+}
 Write-Host "`nSource: $($src.Label)`nTarget: $($dst.Label)" -ForegroundColor Cyan
 
 Write-Host "`nMeasuring folders on source (can take a minute)..." -ForegroundColor DarkGray
@@ -226,9 +269,9 @@ if ($Folders) {
 if ($sel.Count -eq 0) { Write-Host 'Nothing selected (check folders with Space before pressing Enter).'; return }
 
 $needKB = ($sel | Measure-Object KB -Sum).Sum
-$space = Get-StorageKB $dst.Serial
-Write-Host ("`nSelected: {0} folder(s), {1}. Free on target: {2}." -f $sel.Count, (Format-Size $needKB), (Format-Size $space.Free)) -ForegroundColor Cyan
-if ($needKB -gt ($space.Free - 1GB / 1KB)) {
+$free = if ($toPC) { [int64]([IO.DriveInfo]::new($destDir).AvailableFreeSpace / 1KB) } else { (Get-StorageKB $dst.Serial).Free }
+Write-Host ("`nSelected: {0} folder(s), {1}. Free on target: {2}." -f $sel.Count, (Format-Size $needKB), (Format-Size $free)) -ForegroundColor Cyan
+if ($needKB -gt ($free - 1GB / 1KB)) {
     throw 'Not enough free space on the target (keeping 1 GB spare). Pick fewer folders.'
 }
 Write-Host ($(if ($Overwrite) { 'Mode: OVERWRITE existing files on target.' } else { 'Mode: keep existing files on target (no overwrite).' })) -ForegroundColor DarkGray
@@ -247,17 +290,24 @@ foreach ($f in $sel) {
     Write-Host ("`n== {0} ({1}) ==" -f $f.Name, (Format-Size $f.KB)) -ForegroundColor Cyan
     $srcCmd = "cd /sdcard && tar -cf - $exclude $q 2>$errFile"
     $dstCmd = "rm -f $errFile; tar $xflags - -C /sdcard 2>$errFile"
-    $before = (Get-StorageKB $dst.Serial).Used
+    $before = Get-DestUsedKB $f.Name
     $sw = [Diagnostics.Stopwatch]::StartNew()
 
-    $job = Start-ThreadJob -ScriptBlock {
-        param($adb, $s, $t, $sc, $dc)
-        & $adb -s $s exec-out $sc | & $adb -s $t exec-in $dc
-    } -ArgumentList $script:Adb, $src.Serial, $dst.Serial, $srcCmd, $dstCmd
+    $job = if ($toPC) {
+        Start-ThreadJob -ScriptBlock {
+            param($adb, $s, $sc, $tar, $fl, $dir)
+            & $adb -s $s exec-out $sc | & $tar $fl - -C $dir
+        } -ArgumentList $script:Adb, $src.Serial, $srcCmd, $localTar, $xflags, $destDir
+    } else {
+        Start-ThreadJob -ScriptBlock {
+            param($adb, $s, $t, $sc, $dc)
+            & $adb -s $s exec-out $sc | & $adb -s $t exec-in $dc
+        } -ArgumentList $script:Adb, $src.Serial, $dst.Serial, $srcCmd, $dstCmd
+    }
 
     while ($job.State -eq 'Running' -or $job.State -eq 'NotStarted') {
         Start-Sleep -Seconds 3
-        $done = [math]::Max(0, (Get-StorageKB $dst.Serial).Used - $before)
+        $done = [math]::Max(0, (Get-DestUsedKB $f.Name) - $before)
         $pct  = if ($f.KB -gt 0) { [math]::Min(100, [int](100 * $done / $f.KB)) } else { 100 }
         $mbs  = if ($sw.Elapsed.TotalSeconds -gt 0) { ($done / 1KB) / $sw.Elapsed.TotalSeconds } else { 0 }
         Write-Progress -Activity "Copying $($f.Name)" -Status ("{0} / {1}  ({2:N1} MB/s)" -f (Format-Size $done), (Format-Size $f.KB), $mbs) -PercentComplete $pct
@@ -268,12 +318,12 @@ foreach ($f in $sel) {
     $sw.Stop()
 
     $srcErr = @(Invoke-Adb $src.Serial shell "cat $errFile 2>/dev/null; rm -f $errFile" | Where-Object { $_ })
-    $dstErr = @(Invoke-Adb $dst.Serial shell "cat $errFile 2>/dev/null; rm -f $errFile" | Where-Object { $_ })
+    $dstErr = if ($toPC) { @() } else { @(Invoke-Adb $dst.Serial shell "cat $errFile 2>/dev/null; rm -f $errFile" | Where-Object { $_ }) }
     $allMsg = @($srcErr + $dstErr + @($jobOut | Where-Object { "$_" -match '\S' } | ForEach-Object { "$_" }))
 
     $kept = @($allMsg | Where-Object { $_ -match 'File exists' }).Count
     $errs = @($allMsg | Where-Object { $_ -notmatch 'File exists' -and $_ -notmatch '^tar: had errors' })
-    $added = [math]::Max(0, (Get-StorageKB $dst.Serial).Used - $before)
+    $added = [math]::Max(0, (Get-DestUsedKB $f.Name) - $before)
 
     $status = if ($errs.Count) { 'done with warnings' } else { 'OK' }
     Write-Host ("{0}: {1} added in {2:hh\:mm\:ss}{3}" -f $status, (Format-Size $added), $sw.Elapsed, $(if ($kept) { ", $kept existing file(s) kept" } else { '' })) `
@@ -282,11 +332,13 @@ foreach ($f in $sel) {
     $results += [pscustomobject]@{ Folder = $f.Name; Size = Format-Size $f.KB; Added = Format-Size $added; Kept = $kept; Time = $sw.Elapsed.ToString('hh\:mm\:ss'); Warnings = $errs.Count }
 }
 
-Write-Host "`nRescanning media on target so Gallery / music apps see the new files..." -ForegroundColor DarkGray
-$scan = Invoke-Adb $dst.Serial shell content call --uri content://media --method scan_volume --arg external_primary
-if (($scan -join ' ') -match 'Error|Exception') {
-    foreach ($f in $sel) {
-        $null = Invoke-Adb $dst.Serial shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d ("file:///sdcard/" + [uri]::EscapeDataString($f.Name))
+if (-not $toPC) {
+    Write-Host "`nRescanning media on target so Gallery / music apps see the new files..." -ForegroundColor DarkGray
+    $scan = Invoke-Adb $dst.Serial shell content call --uri content://media --method scan_volume --arg external_primary
+    if (($scan -join ' ') -match 'Error|Exception') {
+        foreach ($f in $sel) {
+            $null = Invoke-Adb $dst.Serial shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d ("file:///sdcard/" + [uri]::EscapeDataString($f.Name))
+        }
     }
 }
 
