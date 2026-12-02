@@ -24,7 +24,8 @@ function Get-ShellScriptCommandSource {
     $tools = @(
         @{ Name = 'Youtube-Downloader.ps1'; Path = "$PSScriptRoot\Youtube\Downloader.ps1" },
         @{ Name = 'Downloader.ps1'; Path = "$PSScriptRoot\Downloaders\Downloader.ps1" },
-        @{ Name = 'Aria2-UI.ps1'; Path = "$PSScriptRoot\Downloaders\Managers\Aria2\Aria2-UI.ps1" }
+        @{ Name = 'Aria2-UI.ps1'; Path = "$PSScriptRoot\Downloaders\Managers\Aria2\Aria2-UI.ps1" },
+        @{ Name = 'Updater.ps1'; Path = "$PSScriptRoot/Updaters/Apps/Updater.ps1" }
     ) | Where-Object { Test-Path -LiteralPath $_.Path };
 
     return @($shared) + @($tools);
