@@ -9,13 +9,15 @@ function Copy-Apps {
     $dst = $devices[$dstN - 1]
     Write-Host "`nSource: $($src.Label)`nTarget: $($dst.Label)" -ForegroundColor Cyan
 
+    $sameBrand = (Get-Manufacturer $src.Serial) -eq (Get-Manufacturer $dst.Serial)
+
     $srcVer  = Get-PackageVersions $src.Serial -ThirdPartyOnly
     $dstVer  = Get-PackageVersions $dst.Serial
     $srcApps = @($srcVer.Keys | Sort-Object)
 
     $skippedBrand = @(); $upToDate = @(); $apps = @(); $action = @{}
     foreach ($p in $srcApps) {
-        $rule = Get-BrandRule $p
+        $rule = Get-BrandRule $p -SameBrand:$sameBrand
         if ($rule) { $skippedBrand += [pscustomobject]@{ Package = $p; 'Detected by' = $rule }; continue }
         if (-not $dstVer.ContainsKey($p)) {
             $action[$p] = 'new'

@@ -40,6 +40,10 @@ function Get-DeviceLabel([string]$Serial) {
     return "$brand $model (Android $ver)"
 }
 
+function Get-Manufacturer([string]$Serial) {
+    Invoke-Adb $Serial shell getprop ro.product.manufacturer | Select-Object -First 1
+}
+
 function Get-Packages([string]$Serial, [switch]$ThirdPartyOnly) {
     $a = @('shell', 'pm', 'list', 'packages')
     if ($ThirdPartyOnly) { $a += '-3' }
@@ -62,10 +66,11 @@ function Get-PackageVersions([string]$Serial, [switch]$ThirdPartyOnly) {
     return $h
 }
 
-function Get-BrandRule([string]$Pkg) {
+function Get-BrandRule([string]$Pkg, [switch]$SameBrand) {
 
     if ($script:BrandExceptions -contains $Pkg) { return $null }
     if ($script:ExcludeExact -contains $Pkg) { return "exact name '$Pkg'" }
+    if ($SameBrand) { return $null }
     $pre = $script:BrandPrefixes | Where-Object { $Pkg.StartsWith($_) } | Select-Object -First 1
     if ($pre) { return "prefix '$pre'" }
     return $null
