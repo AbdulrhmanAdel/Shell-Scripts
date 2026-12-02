@@ -12,10 +12,14 @@ param (
 
 $Options = @($Options);
 $SelectedOptions ??= @();
-$arguments = @('--title', $Title, '--separate-output', '--checklist', ($Title ? $Title : 'Select Options'));
+$labels = @($Options | ForEach-Object { "$($_.Key ?? $_)" });
+$widest = ($labels | Measure-Object -Property Length -Maximum).Maximum;
+$width = [Math]::Min([Math]::Max(($widest * 9) + 140, 420), 1400);
+$height = [Math]::Min([Math]::Max(($Options.Count * 30) + 170, 260), 950);
+$arguments = @('--title', $Title, '--separate-output', '--geometry', "${width}x${height}", '--checklist', ($Title ? $Title : 'Select Options'));
 for ($index = 0; $index -lt $Options.Count; $index++) {
     $option = $Options[$index];
-    $arguments += @("$index", "$($option.Key ?? $option)", ($SelectedOptions -contains $option ? 'on' : 'off'));
+    $arguments += @("$index", $labels[$index], ($SelectedOptions -contains $option ? 'on' : 'off'));
 }
 
 $selected = @(& kdialog @arguments 2>$null);
