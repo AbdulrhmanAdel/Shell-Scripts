@@ -41,6 +41,19 @@ elseif ($existing) {
 New-Item -Path $linkPath -Target $PSScriptRoot -ItemType ($IsLinux ? 'SymbolicLink' : 'Junction') | Out-Null;
 Write-Host "Linked $linkPath -> $PSScriptRoot" -ForegroundColor Green;
 
+$secretModules = @("Microsoft.PowerShell.SecretManagement", "Microsoft.PowerShell.SecretStore") | Where-Object { !(Get-Module -ListAvailable $_) };
+if ($secretModules) {
+    Install-Module -Name $secretModules -Repository PSGallery -Scope CurrentUser -Force;
+}
+if (!(Get-SecretVault -Name ShellScriptVault -ErrorAction Ignore)) {
+    Register-SecretVault -Name ShellScriptVault -ModuleName Microsoft.PowerShell.SecretStore;
+    $storePath = $IsWindows ? "$env:LOCALAPPDATA/Microsoft/PowerShell/secretmanagement/localstore" : "$HOME/.secretmanagement/localstore";
+    if (!(Test-Path -LiteralPath $storePath)) {
+        Reset-SecretStore -Authentication None -Interaction None -Force -WarningAction SilentlyContinue;
+    }
+    Write-Host "Registered the ShellScriptVault secret vault." -ForegroundColor Green;
+}
+
 if ($IsLinux) {
     # Same PATH entry as below. A symlink to Updater.ps1 is not enough, $PSScriptRoot would be the link's folder.
     $appsPath = "$PSScriptRoot/Updaters/Apps";
@@ -51,9 +64,9 @@ if ($IsLinux) {
 
     # Login shells (a text console, ssh)
     $profilePath = Join-Path $HOME '.profile';
-    $marker = '# Shell-Scripts updaters (Setup-EnvironmentVariable.ps1)';
+    $marker = '# Shell-Scripts updaters (Setup.ps1)';
     $lines = @((Test-Path -LiteralPath $profilePath) ? (Get-Content -LiteralPath $profilePath) : @());
-    $lines = @($lines | Where-Object { $_ -ne $marker -and $_ -notmatch '/Updaters/Apps:' });
+    $lines = @($lines | Where-Object { $_ -notlike '# Shell-Scripts updaters*' -and $_ -notmatch '/Updaters/Apps:' });
     Set-Content -LiteralPath $profilePath -Value $lines;
     Add-Content -LiteralPath $profilePath -Value @($marker, "case `":`$PATH:`" in *`":${appsPath}:`"*) ;; *) PATH=`"${appsPath}:`$PATH`" ;; esac");
 

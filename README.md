@@ -39,7 +39,7 @@ Scripts call shared commands by name (`File-Picker.ps1`, `Run-AsAdmin.ps1`), and
 - `Shared/`: one script that works on every OS.
 - `Platforms/Windows/Commands/`, `Platforms/Linux/Commands/`, `Platforms/Mac/Commands/`: only the folder of the current OS is loaded. A command that differs per OS has a file with the same name and parameters in each folder.
 
-Run `Setup-EnvironmentVariable.ps1` once on each machine to link the module. Mac has no commands yet.
+Run `Setup.ps1` once on each machine to link the module and create the `ShellScriptVault` secret vault (no password). Mac has no commands yet.
 
 ---
 ## 🖼️ Folder Icon Converter: [`Icons/Convert-PngToIco.ps1`](Icons/Convert-PngToIco.ps1)

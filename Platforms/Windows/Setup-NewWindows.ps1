@@ -98,7 +98,7 @@ if (!$ShellProjectPath -or -not (Test-Path -LiteralPath $ShellProjectPath)) {
     $ShellProjectPath = Folder-Picker.ps1 -InitialDirectory "D:\" -ShowOnTop;
 }
 
-RunPowershell "$ShellProjectPath\Setup-EnvironmentVariable.ps1" -NoTimeout;
+RunPowershell "$ShellProjectPath\Setup.ps1" -NoTimeout;
 $env:Path += ";" + [System.Environment]::GetEnvironmentVariable("Path", "User");
 $ContextWindowsPath = "$ShellProjectPath\..\Context\windows";
 if (Test-Path -LiteralPath $ContextWindowsPath) {
