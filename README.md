@@ -15,12 +15,12 @@ A large collection of PowerShell scripts for automating and enhancing Windows wo
 - **Icons/**: Icon conversion, cache refresh, and folder icon management.
 - **Media/**: Video/audio/image compression, chapter handling, file renaming, and more.
 - **NativeHosts/**: Native messaging hosts for browser extensions (Integrate with my extensions' project).
-- **Notion/**: Send things to Notion. `Add-Movie` adds a movie file to the Movies database (needs the `Notion:ApiKey` secret, set with `Set-ShellSecret.ps1`).
 - **Playground/**: Experimental scripts.
 - **Shared/**: Common utilities (encoding, renaming, extension communication, etc.).
 - **Socials/**: Social media-related scripts.
 - **Subtitles/**: Subtitle downloaders, translators, editors, converters, and renamers.
 - **Tools/**: General utilities (hashing, copying, syncing, ownership, etc.).
+- **Tools/Integration/Notion/**: `Add-Movie` adds a movie file to the Movies database. `Mark-AsWatched` does the same for movies, and records the season and episode of series and anime. Both need the `Notion:ApiKey` secret, set with `Set-ShellSecret.ps1`.
 - **Torrent/**: Torrent file utilities.
 - **Platforms/Windows/**: Windows setup, tweaks, and package installation, plus the Windows version of the commands in `Platforms/Windows/Commands`.
 - **Platforms/Linux/**: The Linux version of the commands in `Platforms/Linux/Commands`. Also `Scripts/` (bash for VM disks, Wine prefixes and exe icons) and `pwsh/` (`Run-With-Pwsh.sh`, which runs a script in a Konsole).

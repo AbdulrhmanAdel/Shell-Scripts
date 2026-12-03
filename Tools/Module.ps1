@@ -7,6 +7,13 @@ param (
 
 $Options = @(
     @{
+        Key     = "Notion";
+        Handler = {
+            $path = "$PSScriptRoot/Integration/Notion/Module.ps1";
+            & $path $Files;
+        };
+    }
+    @{
         Key     = "Take Ownership";
         WindowsOnly = $true;
         Handler = {
