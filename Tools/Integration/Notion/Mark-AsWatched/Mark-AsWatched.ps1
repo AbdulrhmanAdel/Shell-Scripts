@@ -15,6 +15,7 @@ $dataSources = [ordered]@{
     Series = @{ Id = "14dd7e27-7324-806a-ab9a-000bb8c85c97"; Property = "Season" }
     Anime  = @{ Id = "14dd7e27-7324-8065-aecf-000b9fc92594"; Property = "Season | Episode" }
 };
+$failed = $false;
 
 function Find-Entry {
     param ($Title)
@@ -37,6 +38,44 @@ function Get-ProgressValue {
         return @{ select = @{ name = $Progress } };
     }
     return @{ rich_text = @(@{ text = @{ content = $Progress } }) };
+}
+
+function Get-ProgressKey {
+    param ($Progress)
+
+    if ($Progress -match "^\d+$") {
+        return [int]$Progress;
+    }
+    if ($Progress -match "^S(\d+)(?:E(\d+))?$") {
+        return [int]$Matches[1] * 10000 + [int]$Matches[2];
+    }
+}
+
+function Save-Change {
+    param ($Change)
+
+    $property = $dataSources[$Change.Type].Property;
+    $properties = @{ $property = Get-ProgressValue -Type $Change.Type -Progress $Change.Progress };
+    try {
+        if ($Change.Page) {
+            $null = Invoke-Notion -Uri "pages/$($Change.Page.id)" -Method "Patch" -Body @{ properties = $properties };
+        }
+        else {
+            $properties.Name = @{ title = @(@{ text = @{ content = $Change.Name } }) };
+            if ($Change.Type -eq "Series" -and $Change.Genres) {
+                $properties.Genre = @{ multi_select = @($Change.Genres | Where-Object { $_ } | ForEach-Object { @{ name = $_ } }) };
+            }
+            $null = Invoke-Notion -Uri "pages" -Body @{
+                parent     = @{ type = "data_source_id"; data_source_id = $dataSources[$Change.Type].Id }
+                properties = $properties
+            };
+        }
+        Write-Host "Marked '$($Change.Name)' as watched at $($Change.Progress)." -ForegroundColor Green;
+    }
+    catch {
+        Write-Host "Could not update '$($Change.Name)': $_" -ForegroundColor Red;
+        $script:failed = $true;
+    }
 }
 
 $videos = @($Files | Where-Object { Is-Video.ps1 $_ });
@@ -66,6 +105,8 @@ if ($episodes.Count -gt 0) {
     }
 }
 
+$options = @();
+$selected = @();
 foreach ($episode in $episodes) {
     $progress = "S{0:D2}" -f $episode.Season;
     if ($null -ne $episode.Episode) {
@@ -82,58 +123,51 @@ foreach ($episode in $episodes) {
             $name = $show.Title;
             $entry = Find-Entry -Title $name;
         }
-        else {
-            $show = $null;
-        }
     }
 
-    if ($entry) {
-        $type = $entry.Type;
-        $property = $dataSources[$type].Property;
-        $value = $entry.Page.properties.$property;
-        $current = "$($type -eq "Series" ? $value.select.name : ($value.rich_text.plain_text -join ''))".Trim();
-        if ($current -match "^\d+$" -and $null -ne $episode.Episode) {
-            $progress = "$($episode.Episode)";
+    if (!$entry) {
+        $genres = $show.Type -eq "Series" ? (Get-ImdbInfo -Id $show.Id).Genres : @();
+        $guess = $genres -contains "Animation" ? "Anime" : "Series";
+        foreach ($type in $dataSources.Keys) {
+            $option = @{ Key = "Add '$name' as $type at $progress"; Value = @{ Name = $name; Type = $type; Progress = $progress; Genres = $genres } };
+            $options += $option;
+            if ($type -eq $guess) { $selected += $option }
         }
-        if ($current -eq $progress) {
-            Write-Host "'$name' is already at $progress." -ForegroundColor Yellow;
-            continue;
-        }
-        $message = "Update '$name' ($type) from '$current' to '$progress'?";
-    }
-    else {
-        $type = Single-Options-Selector.ps1 -Options @("Series", "Anime") -Title "'$name' is not in Notion, add it as";
-        if (!$type) { continue }
-        $property = $dataSources[$type].Property;
-        $message = "Add '$name' ($type) at '$progress'?";
-    }
-
-    if (!(Prompt.ps1 -Title "Mark As Watched" -Message $message -DefaultValue $false)) {
-        Write-Host "'$name' was not changed." -ForegroundColor Yellow;
         continue;
     }
 
-    $properties = @{ $property = Get-ProgressValue -Type $type -Progress $progress };
-    if ($entry) {
-        $null = Invoke-Notion -Uri "pages/$($entry.Page.id)" -Method "Patch" -Body @{ properties = $properties };
+    $type = $entry.Type;
+    $value = $entry.Page.properties.($dataSources[$type].Property);
+    $current = "$($type -eq "Series" ? $value.select.name : ($value.rich_text.plain_text -join ''))".Trim();
+    if ($current -match "^\d+$" -and $null -ne $episode.Episode) {
+        $progress = "$($episode.Episode)";
     }
-    else {
-        $properties.Name = @{ title = @(@{ text = @{ content = $name } }) };
-        if ($type -eq "Series" -and $show) {
-            $genres = (Get-ImdbInfo -Id $show.Id).Genres;
-            $properties.Genre = @{ multi_select = @($genres | Where-Object { $_ } | ForEach-Object { @{ name = $_ } }) };
-        }
-        $null = Invoke-Notion -Uri "pages" -Body @{
-            parent     = @{ type = "data_source_id"; data_source_id = $dataSources[$type].Id }
-            properties = $properties
-        };
+    if ($current -eq $progress) {
+        Write-Host "'$name' is already at $progress." -ForegroundColor Yellow;
+        continue;
     }
-    Write-Host "Marked '$name' as watched at $progress." -ForegroundColor Green;
+
+    $change = @{ Name = $name; Type = $type; Progress = $progress; Page = $entry.Page };
+    $currentKey = Get-ProgressKey -Progress $current;
+    if (!$current -or ($null -ne $currentKey -and (Get-ProgressKey -Progress $progress) -gt $currentKey)) {
+        Save-Change -Change $change;
+        continue;
+    }
+    $option = @{ Key = "Update '$name' ($type) from '$current' to '$progress'"; Value = $change };
+    $options += $option;
+    $selected += $option;
+}
+
+if ($options.Count -gt 0) {
+    @(Multi-Options-Selector.ps1 -Title "Mark As Watched" -Options $options -SelectedOptions $selected) | Group-Object { $_.Name } | ForEach-Object {
+        Save-Change -Change $_.Group[0];
+    };
 }
 
 if ($movies.Count -gt 0) {
-    & "$PSScriptRoot/../Add-Movie/Add-Movie.ps1" $movies;
-    return;
+    & "$PSScriptRoot/../Add-Movie/Add-Movie.ps1" $movies -Force;
 }
 
-Timeout.ps1 10;
+if ($failed) {
+    Timeout.ps1 10;
+}

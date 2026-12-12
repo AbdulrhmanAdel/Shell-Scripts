@@ -2,7 +2,8 @@
 param (
     [Parameter(ValueFromRemainingArguments)]
     [string[]]
-    $Files
+    $Files,
+    [switch]$Force
 )
 
 $dataSourceId = "218d7e27-7324-81f4-aa48-000b5428f581";
@@ -33,6 +34,7 @@ Write-Host "Loading movies from Notion..." -ForegroundColor Cyan;
 $movies = Get-NotionMovies;
 Write-Host "Found $($movies.Count) movies in Notion." -ForegroundColor Cyan;
 $handled = @{};
+$failed = $false;
 
 foreach ($file in $videos) {
     $details = Get-ShowDetails.ps1 -Path $file;
@@ -42,10 +44,12 @@ foreach ($file in $videos) {
     $show = Imdb-GetShow.ps1 -Name $details.Title -Year $details.Year -Type $details.Type;
     if (!$show) {
         Write-Host "Could not find '$($details.Title)' on IMDb." -ForegroundColor Red;
+        $failed = $true;
         continue;
     }
     if ($show.Type -ne "Movie") {
         Write-Host "'$($show.Title)' is not a movie, skipped." -ForegroundColor Yellow;
+        $failed = $true;
         continue;
     }
     if ($handled[$show.Id]) { continue }
@@ -67,7 +71,7 @@ foreach ($file in $videos) {
     $rate = $info.Rate;
     $selectedGenres = $info.Genres;
     $summary = "Name: $($show.Title)`nYear: $($show.Year)`nRate: $rate`nGenre: $($selectedGenres -join ', ')";
-    if (!(Prompt.ps1 -Title "Add to Notion" -Message "$summary`n`nAdd this movie to Notion?" -DefaultValue $false)) {
+    if (!$Force -and !(Prompt.ps1 -Title "Add to Notion" -Message "$summary`n`nAdd this movie to Notion?" -DefaultValue $false)) {
         Write-Host "'$($show.Title)' was not added." -ForegroundColor Yellow;
         continue;
     }
@@ -90,4 +94,6 @@ foreach ($file in $videos) {
     Write-Host "Added '$($show.Title)' ($($show.Year)) with rate $rate to Notion." -ForegroundColor Green;
 }
 
-Timeout.ps1 10;
+if (!$Force -or $failed) {
+    Timeout.ps1 10;
+}
