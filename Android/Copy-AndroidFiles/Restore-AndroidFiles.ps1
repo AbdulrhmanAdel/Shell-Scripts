@@ -20,7 +20,7 @@ if (-not (Test-Path -LiteralPath $Source -PathType Container)) { throw "Source f
 $Source = (Resolve-Path -LiteralPath $Source).Path
 
 . "$PSScriptRoot/Lib/Common.ps1"
-. "$PSScriptRoot/Lib/Menu.ps1"
+. "$PSScriptRoot/../../Shared/Modules/Menu.ps1"
 . "$PSScriptRoot/Lib/Files.ps1"      # ConvertTo-ShQuoted, Format-Size, Get-StorageKB, Get-LocalKB, $ExcludePatterns
 
 # Folders ticked by default in the menu: the media ones. APKs / Downloads stay unticked on purpose.

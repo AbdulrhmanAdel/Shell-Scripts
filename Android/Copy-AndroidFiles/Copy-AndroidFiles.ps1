@@ -17,7 +17,7 @@ if ($PSVersionTable.PSVersion -lt [version]'7.4') {
 $Platform = if ($IsWindows) { 'Windows' } else { 'Linux' }
 $Inputs = Join-Path $PSScriptRoot "../../Platforms/$Platform/Commands/Inputs"
 . "$PSScriptRoot/Lib/Common.ps1"
-. "$PSScriptRoot/Lib/Menu.ps1"
+. "$PSScriptRoot/../../Shared/Modules/Menu.ps1"
 . "$PSScriptRoot/Lib/Files.ps1"
 
 $script:Adb = Find-Adb
